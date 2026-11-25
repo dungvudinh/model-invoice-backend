@@ -21,6 +21,11 @@ const modelSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Deadline is the source of truth for bonus eligibility.
+modelSchema.pre('validate', function syncHasBonusWithDeadline() {
+  this.hasBonus = (this.deadline || 'OK') === 'OK';
+});
+
 // Tên model không được trùng (không phân biệt hoa/thường)
 modelSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 modelSchema.index({ category: 1, status: 1 });

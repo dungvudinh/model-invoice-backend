@@ -3,7 +3,7 @@ const PriceList = require('../models/PriceList');
 const Invoice = require('../models/Invoice');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
-const { STATUSES, serializeModel } = require('../utils/pricing');
+const { STATUSES, isBonusEligible, serializeModel } = require('../utils/pricing');
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const toBool = (v) => (v === 'true' ? true : v === 'false' ? false : undefined);
@@ -34,10 +34,11 @@ exports.create = asyncHandler(async (req, res) => {
   const { name, category, type, status, hasBonus, milestone, deadline, staff, clientPaid, freelancerPaid } = req.body;
   const resolvedCategory = await resolveCategory(category, type);
   const normalizedStatus = normalizeStatus(status);
-  const bonusEligible = normalizedStatus === 'new' && (deadline || 'OK') === 'OK';
+  const priceList = await PriceList.findById(resolvedCategory).select('name');
+  const bonusEligible = isBonusEligible(priceList, normalizedStatus, deadline || 'OK');
   const doc = await ModelItem.create({
     name, category: resolvedCategory, status: normalizedStatus,
-    hasBonus: hasBonus ?? bonusEligible, milestone, deadline, staff,
+    hasBonus: bonusEligible, milestone, deadline, staff,
     payment: { customerPaid: clientPaid ?? req.body.payment?.customerPaid ?? false, freelancerPaid: freelancerPaid ?? req.body.payment?.freelancerPaid ?? false },
   });
   await doc.populate('category');
@@ -56,6 +57,11 @@ exports.update = asyncHandler(async (req, res) => {
   const { name, category, type, status, hasBonus, milestone, deadline, staff, clientPaid, freelancerPaid } = req.body;
   const values = { name, status: status === undefined ? undefined : normalizeStatus(status), hasBonus, milestone, deadline, staff };
   if (category !== undefined || type !== undefined) values.category = await resolveCategory(category, type);
+  if (hasBonus !== undefined || status !== undefined || deadline !== undefined || category !== undefined || type !== undefined) {
+    const effectiveCategory = values.category || doc.category;
+    const priceList = await PriceList.findById(effectiveCategory).select('name');
+    values.hasBonus = isBonusEligible(priceList, values.status || doc.status, values.deadline || doc.deadline || 'OK');
+  }
   if (clientPaid !== undefined || freelancerPaid !== undefined) {
     if (clientPaid !== undefined) doc.payment.customerPaid = clientPaid;
     if (freelancerPaid !== undefined) doc.payment.freelancerPaid = freelancerPaid;

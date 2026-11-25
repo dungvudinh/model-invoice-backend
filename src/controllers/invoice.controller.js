@@ -1,9 +1,10 @@
 const Invoice = require('../models/Invoice');
 const ModelItem = require('../models/Model');
 const Counter = require('../models/Counter');
+const PriceList = require('../models/PriceList');
 const asyncHandler = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
-const { CURRENCY_BY_TYPE, getUnitPrice, getBonus } = require('../utils/pricing');
+const { CURRENCY_BY_TYPE, isBonusEligible, getUnitPrice, getBonus } = require('../utils/pricing');
 const { resolveCategory } = require('./model.controller');
 
 function serializeInvoice(doc, models = []) {
@@ -17,6 +18,9 @@ function serializeInvoice(doc, models = []) {
       id: String(item.model), name: item.modelName, type: item.category,
       status: ({ new: 'New', similar1: 'Similar1', similar2: 'Similar2', modular: 'Modular', modularsimilar: 'Modular Similar' })[item.status] || item.status,
       milestone: model?.milestone ?? 0, deadline: model?.deadline || 'OK', staff: model?.staff || '',
+      // Derive from the same invoice snapshot inputs as the preview. This also
+      // repairs legacy models whose stored hasBonus flag was false by default.
+      hasBonus: isBonusEligible({ name: item.category }, item.status, model?.deadline || 'OK'),
       clientPaid: Boolean(model?.payment?.customerPaid), freelancerPaid: Boolean(model?.payment?.freelancerPaid),
       price: item.unitPrice, bonus: item.bonus,
     };
@@ -40,12 +44,22 @@ async function resolveInvoiceModels(modelIds, models) {
     if (!existing) {
       const category = await resolveCategory(model.category, model.type);
       const status = String(model.status || '').toLowerCase().replace(/\s+/g, '');
+      const priceList = await PriceList.findById(category).select('name');
       existing = await ModelItem.create({
         name: model.name, category, status,
         milestone: model.milestone, deadline: model.deadline || 'OK', staff: model.staff,
-        hasBonus: model.hasBonus ?? (status === 'new' && (model.deadline || 'OK') === 'OK'),
+        hasBonus: isBonusEligible(priceList, status, model.deadline || 'OK'),
         payment: { customerPaid: Boolean(model.clientPaid), freelancerPaid: Boolean(model.freelancerPaid) },
       });
+    } else {
+      await existing.populate('category');
+      const status = String(model.status || existing.status || '').toLowerCase().replace(/\s+/g, '');
+      const deadline = model.deadline || existing.deadline || 'OK';
+      const hasBonus = isBonusEligible(existing.category, status, deadline);
+      if (existing.hasBonus !== hasBonus) {
+        existing.hasBonus = hasBonus;
+        await existing.save();
+      }
     }
     ids.push(String(existing._id));
   }
@@ -74,12 +88,20 @@ async function buildItems(type, modelIds, excludeInvoiceId) {
   }
 
   const byId = new Map(models.map((m) => [String(m._id), m]));
+  await Promise.all(models.map(async (model) => {
+    const hasBonus = isBonusEligible(model.category, model.status, model.deadline || 'OK');
+    if (model.hasBonus !== hasBonus) {
+      model.hasBonus = hasBonus;
+      await model.save();
+    }
+  }));
 
   const cur = CURRENCY_BY_TYPE[type];
   const items = uniqueIds.map((id) => {
     const m = byId.get(id);
+    const hasBonus = isBonusEligible(m.category, m.status, m.deadline || 'OK');
     const unitPrice = getUnitPrice(m.category, m.status, cur);
-    const bonus = getBonus(m.category, m.hasBonus, cur);
+    const bonus = getBonus(m.category, hasBonus, cur);
     return { model: m._id, modelName: m.name, category: m.category.name, status: m.status, unitPrice, bonus, total: unitPrice + bonus };
   });
 

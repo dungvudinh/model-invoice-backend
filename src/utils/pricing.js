@@ -1,6 +1,9 @@
 const AppError = require('./AppError');
 
 const STATUSES = ['new', 'similar1', 'similar2', 'modular', 'modularsimilar'];
+function isBonusEligible(_priceList, _status, deadline) {
+  return (deadline || 'OK') === 'OK';
+}
 
 // Hóa đơn khách hàng dùng USD (bảng giá khách hàng), hóa đơn freelancer dùng VND (bảng giá freelancer)
 const CURRENCY_BY_TYPE = { customer: 'usd', freelancer: 'vnd' };
@@ -23,16 +26,18 @@ function getBonus(priceList, hasBonus, currency) {
 function serializeModel(doc) {
   const obj = doc.toObject();
   const pl = doc.category;
+  const hasBonus = (doc.deadline || 'OK') === 'OK';
+  obj.hasBonus = hasBonus;
   if (pl && pl.name) {
     obj.customerPrice = {
       currency: 'USD',
       unit: getUnitPrice(pl, doc.status, 'usd'),
-      bonus: getBonus(pl, doc.hasBonus, 'usd'),
+      bonus: getBonus(pl, hasBonus, 'usd'),
     };
     obj.freelancerPrice = {
       currency: 'VND',
       unit: getUnitPrice(pl, doc.status, 'vnd'),
-      bonus: getBonus(pl, doc.hasBonus, 'vnd'),
+      bonus: getBonus(pl, hasBonus, 'vnd'),
     };
   }
   // Keep the API convenient for the existing frontend contract.
@@ -44,4 +49,4 @@ function serializeModel(doc) {
   return obj;
 }
 
-module.exports = { STATUSES, CURRENCY_BY_TYPE, getUnitPrice, getBonus, serializeModel };
+module.exports = { STATUSES, CURRENCY_BY_TYPE, isBonusEligible, getUnitPrice, getBonus, serializeModel };
