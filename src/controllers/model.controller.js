@@ -125,7 +125,37 @@ exports.search = asyncHandler(async (req, res) => {
     ModelItem.countDocuments(filter),
   ]);
 
-  res.json({ page, limit, total, totalPages: Math.ceil(total / limit), data: docs.map(serializeModel) });
+  const invoices = docs.length
+    ? await Invoice.find({ 'items.model': { $in: docs.map((doc) => doc._id) } })
+      .select('type isPaid invoiceNumber createdAt items.model')
+      .sort({ createdAt: -1 })
+    : [];
+  const invoiceStatusByModel = new Map();
+  for (const invoice of invoices) {
+    for (const item of invoice.items) {
+      const id = String(item.model);
+      const statuses = invoiceStatusByModel.get(id) || {};
+      const key = invoice.type === 'customer' ? 'customerInvoiceStatus' : 'freelancerInvoiceStatus';
+      if (!statuses[key]) {
+        statuses[key] = invoice.isPaid ? 'paid' : 'unpaid';
+        statuses[key.replace('Status', 'Number')] = invoice.invoiceNumber;
+      }
+      invoiceStatusByModel.set(id, statuses);
+    }
+  }
+
+  const data = docs.map((doc) => {
+    const model = serializeModel(doc);
+    const statuses = invoiceStatusByModel.get(String(doc._id)) || {};
+    return {
+      ...model,
+      customerInvoiceStatus: statuses.customerInvoiceStatus || 'notInitialized',
+      customerInvoiceNumber: statuses.customerInvoiceNumber || null,
+      freelancerInvoiceStatus: statuses.freelancerInvoiceStatus || 'notInitialized',
+      freelancerInvoiceNumber: statuses.freelancerInvoiceNumber || null,
+    };
+  });
+  res.json({ page, limit, total, totalPages: Math.ceil(total / limit), data });
 });
 
 exports.resolveCategory = resolveCategory;
