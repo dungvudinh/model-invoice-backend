@@ -18,6 +18,8 @@ const itemSchema = new mongoose.Schema(
     status: String,
     unitPrice: { type: Number, required: true },
     bonus: { type: Number, default: 0 },
+    colorCount: { type: Number, default: 0 },
+    colorCharge: { type: Number, default: 0 },
     total: { type: Number, required: true },
   },
   { _id: false }
@@ -35,6 +37,7 @@ const invoiceSchema = new mongoose.Schema(
     items: { type: [itemSchema], validate: [(v) => v.length > 0, 'Hóa đơn cần ít nhất 1 model'] },
     subtotal: { type: Number, required: true },
     bonusTotal: { type: Number, required: true },
+    colorTotal: { type: Number, default: 0 },
     total: { type: Number, required: true },
   },
   { timestamps: true } // createdAt = ngày tạo

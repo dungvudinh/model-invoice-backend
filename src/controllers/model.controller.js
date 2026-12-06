@@ -31,14 +31,14 @@ function normalizeStatus(status) {
 }
 
 exports.create = asyncHandler(async (req, res) => {
-  const { name, category, type, status, hasBonus, milestone, deadline, staff, clientPaid, freelancerPaid } = req.body;
+  const { name, category, type, status, hasBonus, milestone, colorCount, deadline, staff, clientPaid, freelancerPaid } = req.body;
   const resolvedCategory = await resolveCategory(category, type);
   const normalizedStatus = normalizeStatus(status);
   const priceList = await PriceList.findById(resolvedCategory).select('name');
   const bonusEligible = isBonusEligible(priceList, normalizedStatus, deadline || 'OK');
   const doc = await ModelItem.create({
     name, category: resolvedCategory, status: normalizedStatus,
-    hasBonus: bonusEligible, milestone, deadline, staff,
+    hasBonus: bonusEligible, milestone, colorCount, deadline, staff,
     payment: { customerPaid: clientPaid ?? req.body.payment?.customerPaid ?? false, freelancerPaid: freelancerPaid ?? req.body.payment?.freelancerPaid ?? false },
   });
   await doc.populate('category');
@@ -54,8 +54,8 @@ exports.get = asyncHandler(async (req, res) => {
 exports.update = asyncHandler(async (req, res) => {
   const doc = await ModelItem.findById(req.params.id);
   if (!doc) throw new AppError('Không tìm thấy model', 404);
-  const { name, category, type, status, hasBonus, milestone, deadline, staff, clientPaid, freelancerPaid } = req.body;
-  const values = { name, status: status === undefined ? undefined : normalizeStatus(status), hasBonus, milestone, deadline, staff };
+  const { name, category, type, status, hasBonus, milestone, colorCount, deadline, staff, clientPaid, freelancerPaid } = req.body;
+  const values = { name, status: status === undefined ? undefined : normalizeStatus(status), hasBonus, milestone, colorCount, deadline, staff };
   if (category !== undefined || type !== undefined) values.category = await resolveCategory(category, type);
   if (hasBonus !== undefined || status !== undefined || deadline !== undefined || category !== undefined || type !== undefined) {
     const effectiveCategory = values.category || doc.category;

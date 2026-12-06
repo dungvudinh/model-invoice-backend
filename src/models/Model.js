@@ -8,6 +8,7 @@ const modelSchema = new mongoose.Schema(
     status: { type: String, enum: STATUSES, required: [true, 'Thiếu trạng thái'] },
     // Fields used by the payment-management frontend.
     milestone: { type: Number, min: 0, default: 0 },
+    colorCount: { type: Number, min: 0, default: 0 },
     deadline: { type: String, enum: ['OK', 'Miss'], default: 'OK' },
     staff: { type: String, trim: true, default: 'Chưa phân công' },
     // Có áp dụng Bonus hay không; số tiền Bonus lấy từ bảng giá theo loại

@@ -18,11 +18,12 @@ function serializeInvoice(doc, models = []) {
       id: String(item.model), name: item.modelName, type: item.category,
       status: ({ new: 'New', similar1: 'Similar1', similar2: 'Similar2', modular: 'Modular', modularsimilar: 'Modular Similar' })[item.status] || item.status,
       milestone: model?.milestone ?? 0, deadline: model?.deadline || 'OK', staff: model?.staff || '',
+      colorCount: item.colorCount ?? model?.colorCount ?? 0,
       // Derive from the same invoice snapshot inputs as the preview. This also
       // repairs legacy models whose stored hasBonus flag was false by default.
       hasBonus: isBonusEligible({ name: item.category }, item.status, model?.deadline || 'OK'),
       clientPaid: Boolean(model?.payment?.customerPaid), freelancerPaid: Boolean(model?.payment?.freelancerPaid),
-      price: item.unitPrice, bonus: item.bonus,
+      price: item.unitPrice, bonus: item.bonus, colorCharge: item.colorCharge ?? 0,
     };
   });
   obj.createdAt = obj.createdAt ? new Date(obj.createdAt).toISOString().slice(0, 10) : obj.createdAt;
@@ -47,11 +48,15 @@ async function resolveInvoiceModels(modelIds, models) {
       const priceList = await PriceList.findById(category).select('name');
       existing = await ModelItem.create({
         name: model.name, category, status,
-        milestone: model.milestone, deadline: model.deadline || 'OK', staff: model.staff,
+        milestone: model.milestone, colorCount: model.colorCount, deadline: model.deadline || 'OK', staff: model.staff,
         hasBonus: isBonusEligible(priceList, status, model.deadline || 'OK'),
         payment: { customerPaid: Boolean(model.clientPaid), freelancerPaid: Boolean(model.freelancerPaid) },
       });
     } else {
+      if (model.colorCount !== undefined && existing.colorCount !== model.colorCount) {
+        existing.colorCount = model.colorCount;
+        await existing.save();
+      }
       await existing.populate('category');
       const status = String(model.status || existing.status || '').toLowerCase().replace(/\s+/g, '');
       const deadline = model.deadline || existing.deadline || 'OK';
@@ -102,12 +107,17 @@ async function buildItems(type, modelIds, excludeInvoiceId) {
     const hasBonus = isBonusEligible(m.category, m.status, m.deadline || 'OK');
     const unitPrice = getUnitPrice(m.category, m.status, cur);
     const bonus = getBonus(m.category, hasBonus, cur);
-    return { model: m._id, modelName: m.name, category: m.category.name, status: m.status, unitPrice, bonus, total: unitPrice + bonus };
+    const colorCount = Math.max(0, Number(m.colorCount) || 0);
+    const colorCharge = type === 'customer'
+      ? (colorCount < 4 ? colorCount : colorCount - 3) * 5
+      : colorCount * 100000;
+    return { model: m._id, modelName: m.name, category: m.category.name, status: m.status, unitPrice, bonus, colorCount, colorCharge, total: unitPrice + bonus + colorCharge };
   });
 
   const subtotal = items.reduce((s, i) => s + i.unitPrice, 0);
   const bonusTotal = items.reduce((s, i) => s + i.bonus, 0);
-  return { items, subtotal, bonusTotal, total: subtotal + bonusTotal, currency: cur.toUpperCase() };
+  const colorTotal = items.reduce((s, i) => s + i.colorCharge, 0);
+  return { items, subtotal, bonusTotal, colorTotal, total: subtotal + bonusTotal + colorTotal, currency: cur.toUpperCase() };
 }
 
 async function nextInvoiceNumber(type) {
