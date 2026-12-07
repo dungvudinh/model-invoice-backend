@@ -110,7 +110,7 @@ async function buildItems(type, modelIds, excludeInvoiceId) {
     const colorCount = Math.max(0, Number(m.colorCount) || 0);
     const colorCharge = type === 'customer'
       ? (colorCount < 4 ? colorCount : colorCount - 3) * 5
-      : colorCount * 100000;
+      : colorCount < 4 ? 0 : (colorCount >= 6 ? colorCount - 3 : colorCount) * 100000;
     return { model: m._id, modelName: m.name, category: m.category.name, status: m.status, unitPrice, bonus, colorCount, colorCharge, total: unitPrice + bonus + colorCharge };
   });
 
