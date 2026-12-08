@@ -41,7 +41,11 @@ async function resolveInvoiceModels(modelIds, models) {
   if (!Array.isArray(models) || !models.length) return modelIds;
   const ids = [];
   for (const model of models) {
-    let existing = await ModelItem.findOne({ name: String(model.name || '').trim() }).collation({ locale: 'en', strength: 2 });
+    const modelId = String(model.id || model._id || '');
+    let existing = /^[a-f\d]{24}$/i.test(modelId) ? await ModelItem.findById(modelId) : null;
+    if (!existing) {
+      existing = await ModelItem.findOne({ name: String(model.name || '').trim() }).collation({ locale: 'en', strength: 2 });
+    }
     if (!existing) {
       const category = await resolveCategory(model.category, model.type);
       const status = String(model.status || '').toLowerCase().replace(/\s+/g, '');
@@ -53,12 +57,18 @@ async function resolveInvoiceModels(modelIds, models) {
         payment: { customerPaid: Boolean(model.clientPaid), freelancerPaid: Boolean(model.freelancerPaid) },
       });
     } else {
-      if (model.colorCount !== undefined && existing.colorCount !== model.colorCount) {
-        existing.colorCount = model.colorCount;
-        await existing.save();
+      if (model.name !== undefined) existing.name = String(model.name).trim();
+      if (model.type !== undefined || model.category !== undefined) {
+        existing.category = await resolveCategory(model.category, model.type);
       }
-      await existing.populate('category');
       const status = String(model.status || existing.status || '').toLowerCase().replace(/\s+/g, '');
+      existing.status = status;
+      if (model.milestone !== undefined) existing.milestone = Number(model.milestone) || 0;
+      if (model.colorCount !== undefined) existing.colorCount = Math.max(0, Number(model.colorCount) || 0);
+      if (model.deadline !== undefined) existing.deadline = model.deadline || 'OK';
+      if (model.staff !== undefined) existing.staff = model.staff;
+      await existing.save();
+      await existing.populate('category');
       const deadline = model.deadline || existing.deadline || 'OK';
       const hasBonus = isBonusEligible(existing.category, status, deadline);
       if (existing.hasBonus !== hasBonus) {
@@ -108,9 +118,11 @@ async function buildItems(type, modelIds, excludeInvoiceId) {
     const unitPrice = getUnitPrice(m.category, m.status, cur);
     const bonus = getBonus(m.category, hasBonus, cur);
     const colorCount = Math.max(0, Number(m.colorCount) || 0);
-    const colorCharge = type === 'customer'
-      ? (colorCount < 4 ? colorCount : colorCount - 3) * 5
-      : colorCount * 100000;
+    const colorCharge = colorCount < 4
+      ? 0
+      : type === 'customer'
+        ? (colorCount - 3) * 5
+        : (colorCount >= 6 ? colorCount - 3 : colorCount) * 100000;
     return { model: m._id, modelName: m.name, category: m.category.name, status: m.status, unitPrice, bonus, colorCount, colorCharge, total: unitPrice + bonus + colorCharge };
   });
 
