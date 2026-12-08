@@ -13,8 +13,16 @@ async function assertCategory(id) {
 }
 
 async function resolveCategory(category, type) {
-  const value = category || type;
+  let value = category || type;
   if (!value) throw new AppError('Thiếu loại model (type/category)');
+  // The UI can send the populated category object returned by the API.
+  // Resolve its identifier or display name instead of querying for "[object Object]".
+  if (value && typeof value === 'object') {
+    value = value._id || value.id || value.name;
+  }
+  if (value === undefined || value === null || value === '') {
+    throw new AppError('Thiếu loại model (type/category)');
+  }
   if (/^[a-f\d]{24}$/i.test(String(value))) {
     await assertCategory(value);
     return value;
